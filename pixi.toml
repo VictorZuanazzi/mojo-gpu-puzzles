@@ -10,9 +10,9 @@ platforms = [
   "linux-64",
   "linux-aarch64",
   "osx-arm64",
-  { platform = "linux-64", cuda = "12" },
-  { platform = "linux-aarch64", cuda = "12" },
-  { platform = "osx-arm64", macos = "15.0" },
+  { subdir = "linux-64", cuda = "12" },
+  { subdir = "linux-aarch64", cuda = "12" },
+  { subdir = "osx-arm64", macos = "15.0" },
 ]
 version = "1.0.0"
 

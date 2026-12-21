@@ -18,6 +18,7 @@ from layout.layout import row_major
 from layout.tile_tensor import stack_allocation
 from std.testing import assert_equal
 from std.sys import argv
+from std.atomic import Atomic
 
 # ANCHOR: shared_memory_race
 
@@ -46,8 +47,23 @@ def shared_memory_race[
         row_major[1]()
     )
 
+    if row == 0 and col == 0:
+        shared_sum[0] = 0.0
+
+    barrier()
+
     if row < size and col < size:
-        shared_sum[0] += rebind[Scalar[dtype]](a[row, col])
+        _ = Atomic.fetch_add(
+            shared_sum.unsafe_ptr(), rebind[Scalar[dtype]](a[row, col])
+        )
+
+    # if row == 0 and col == 0:
+    #     var local_sum = Scalar[dtype](0.0)
+    #     for r in range(size):
+    #         for c in range(size):
+    #             local_sum += rebind[Scalar[dtype]](a[r, c])
+        
+    #     shared_sum[0] = local_sum
 
     barrier()
 
@@ -72,7 +88,8 @@ def add_10_2d[
     _ = size
     var row = thread_idx.y
     var col = thread_idx.x
-    output[row, col] = a[row, col] + 10.0
+    if (row < size) and (col < size):
+        output[row, col] = a[row, col] + 10.0
 
 
 # ANCHOR_END: add_10_2d_no_guard

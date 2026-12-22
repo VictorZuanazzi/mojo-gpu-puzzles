@@ -30,6 +30,7 @@ comptime layout = row_major[SIZE]()
 comptime out_layout = row_major[1]()
 comptime LayoutType = type_of(layout)
 comptime OutLayout = type_of(out_layout)
+from std.atomic import Atomic
 
 
 def dot_product[
@@ -41,8 +42,54 @@ def dot_product[
     size_dev: Int32,
 ) where (Engine.element_size == 1):
     var size = Int(size_dev)
-    # FILL ME IN (roughly 13 lines)
-    ...
+
+    # Allocate shared memory using stack_allocation
+    var shared = stack_allocation[dtype=dtype, address_space=.shared](
+        row_major[TPB]()
+    )
+    
+    # For this solution we assume all threads come from the same block.
+    var global_i = block_dim.x * block_idx.x + thread_idx.x
+    var local_i = thread_idx.x
+
+    # Tree reduction implementation
+    if global_i < size - 1:
+        shared[local_i] = rebind[Scalar[dtype]](a[global_i] * b[global_i])
+
+    barrier()
+    var stride = TPB // 2
+    while stride > 0:
+        if local_i < stride:
+            shared[local_i] += shared[local_i + stride]
+        
+        barrier()
+        stride //= 2
+    
+    if global_i == 0:
+        output[0] = shared[0]
+    
+    # # Atomic sum implementation
+    # var shared_sum = stack_allocation[dtype=dtype, address_space=.shared](
+    #     row_major[1]()
+    # )
+
+    # if global_i < size:
+    #     if global_i == 0:
+    #         shared_sum[0] = 0.0
+
+    #     shared[local_i] = rebind[Scalar[dtype]](a[global_i] * b[global_i])
+    
+    # barrier()
+
+    # if global_i < size:
+    #      _ = Atomic.fetch_add(
+    #         shared_sum.unsafe_ptr(), rebind[Scalar[dtype]](shared[local_i])
+    #     )
+    
+    # barrier()
+
+    # if global_i == 0:
+    #     output[0] = shared_sum[0]
 
 
 # ANCHOR_END: dot_product

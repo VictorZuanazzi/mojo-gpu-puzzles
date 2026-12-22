@@ -43,10 +43,32 @@ def conv_1d_simple[
     a: TileTensor[mut=False, dtype, InLayout, ImmAnyOrigin, Engine=Engine],
     b: TileTensor[mut=False, dtype, ConvLayout, ImmAnyOrigin, Engine=Engine],
 ) where (Engine.element_size == 1):
-    var global_i = block_dim.x * block_idx.x + thread_idx.x
-    var local_i = thread_idx.x
-    # FILL ME IN (roughly 14 lines)
 
+    # Assumes all threads come from the same block.
+    # var global_i = block_dim.x * block_idx.x + thread_idx.x
+    var local_i = thread_idx.x
+    
+    # Allocate shared memory using stack_allocation
+    var shared_a = stack_allocation[dtype=dtype, address_space=.shared](
+        row_major[SIZE]()
+    )
+    var shared_b = stack_allocation[dtype=dtype, address_space=.shared](
+        row_major[CONV]()
+    )
+    if local_i < SIZE:
+        shared_a[local_i] = rebind[Scalar[dtype]](a[local_i])
+    if local_i < CONV:
+        shared_b[local_i] = rebind[Scalar[dtype]](b[local_i])
+        
+    barrier()
+
+    if local_i < SIZE:
+        var local_accumulator = Scalar[dtype](0)
+        comptime for j in range(CONV):
+            if local_i + j < SIZE:
+                local_accumulator += shared_a[local_i + j] * shared_b[j]
+
+        output[local_i] = local_accumulator
 
 # ANCHOR_END: conv_1d_simple
 
@@ -72,9 +94,45 @@ def conv_1d_block_boundary[
     a: TileTensor[mut=False, dtype, In2Layout, ImmAnyOrigin, Engine=Engine],
     b: TileTensor[mut=False, dtype, Conv2Layout, ImmAnyOrigin, Engine=Engine],
 ) where (Engine.element_size == 1):
+
     var global_i = block_dim.x * block_idx.x + thread_idx.x
     var local_i = thread_idx.x
-    # FILL ME IN (roughly 18 lines)
+
+    # Allocate shared memory using stack_allocation
+    comptime size_a = TPB + CONV_2 - 1
+    var shared_a = stack_allocation[dtype=dtype, address_space=.shared](
+        row_major[size_a]()
+    )
+    var shared_b = stack_allocation[dtype=dtype, address_space=.shared](
+        row_major[CONV_2]()
+    )
+
+    if (global_i < SIZE_2): 
+        shared_a[local_i] = rebind[Scalar[dtype]](a[global_i])
+        
+        if (local_i < CONV_2 - 1) and (global_i + TPB < SIZE_2):
+            shared_a[TPB + local_i] =rebind[Scalar[dtype]](a[TPB + global_i])
+
+    else:
+        shared_a[local_i] = Scalar[dtype](0)
+
+    if local_i < CONV_2 - 1:
+        if global_i + TPB < SIZE_2:
+            shared_a[TPB + local_i] = rebind[Scalar[dtype]](a[TPB + global_i])
+        else:
+            shared_a[TPB + local_i] = Scalar[dtype](0)
+
+    if local_i < CONV_2:
+        shared_b[local_i] = rebind[Scalar[dtype]](b[local_i])
+        
+    barrier()
+
+    if global_i < SIZE_2:
+        var local_accumulator: output.ElementType = 0
+        comptime for j in range(CONV_2):
+            local_accumulator += shared_a[local_i + j] * shared_b[j]
+
+        output[global_i] = local_accumulator
 
 
 # ANCHOR_END: conv_1d_block_boundary
